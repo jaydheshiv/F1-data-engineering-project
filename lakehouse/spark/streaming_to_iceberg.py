@@ -67,11 +67,11 @@ def create_spark_session() -> SparkSession:
         )
         .config(
             f"spark.sql.catalog.{ICEBERG_CATALOG}.type",
-            "hive"
+            os.environ.get("ICEBERG_CATALOG_TYPE", "rest")
         )
         .config(
             f"spark.sql.catalog.{ICEBERG_CATALOG}.uri",
-            "thrift://hive-metastore:9083"
+            os.environ.get("ICEBERG_CATALOG_URI", "http://f1-iceberg-rest:8181")
         )
         .config(
             f"spark.sql.catalog.{ICEBERG_CATALOG}.warehouse",

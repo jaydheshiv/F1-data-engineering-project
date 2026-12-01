@@ -86,6 +86,13 @@ CREATE TABLE IF NOT EXISTS audit.etl_run_log (
     completed_at TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS audit.idempotency_test (
+    record_id VARCHAR(50) PRIMARY KEY,
+    value NUMERIC,
+    run_count INT DEFAULT 1,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ============================================================
 -- STAGING SCHEMA
 -- ============================================================
@@ -104,7 +111,7 @@ CREATE TABLE IF NOT EXISTS staging.images (
 
 CREATE TABLE IF NOT EXISTS staging.etl_staging (
     staging_id SERIAL PRIMARY KEY,
-    source_record_id VARCHAR(80),
+    source_record_id VARCHAR(80) UNIQUE,
     raw_payload JSONB,
     validation_status VARCHAR(20) DEFAULT 'PENDING',
     validation_error TEXT,

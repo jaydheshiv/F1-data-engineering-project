@@ -37,32 +37,23 @@ services:
     command: /init.sh
     restart: "no"
 
-  # ── Hive Metastore (Iceberg Catalog) ──────────────────────
-  hive-metastore:
-    image: apache/hive:4.0.0
-    container_name: f1-hive-metastore
-    environment:
-      SERVICE_NAME: metastore
-      DB_DRIVER: postgres
-      SERVICE_OPTS: >-
-        -Djavax.jdo.option.ConnectionDriverName=org.postgresql.Driver
-        -Djavax.jdo.option.ConnectionURL=jdbc:postgresql://postgres:5432/labdb
-        -Djavax.jdo.option.ConnectionUserName=labadmin
-        -Djavax.jdo.option.ConnectionPassword=labpassword
-        -Dfs.s3a.endpoint=http://minio:9000
-        -Dfs.s3a.access.key=minioadmin
-        -Dfs.s3a.secret.key=minioadmin
-        -Dfs.s3a.path.style.access=true
-        -Dfs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem
+  # ── Iceberg REST Catalog (High-Performance MinIO S3 Catalog) ──
+  iceberg-rest:
+    image: tabulario/iceberg-rest:latest
+    container_name: f1-iceberg-rest
     ports:
-      - "9083:9083"
-    volumes:
-      - hive_data:/opt/hive/data
+      - "8181:8181"
+    environment:
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_REGION=us-east-1
+      - CATALOG_WAREHOUSE=s3://warehouse/
+      - CATALOG_IO__IMPL=org.apache.iceberg.aws.s3.S3FileIO
+      - CATALOG_S3_ENDPOINT=http://minio:9000
+      - CATALOG_S3_PATH__STYLE__ACCESS=true
     depends_on:
-      postgres:
+      minio:
         condition: service_healthy
-      minio-init:
-        condition: service_completed_successfully
 
   # ── PySpark Structured Streaming (Kafka → Iceberg) ────────
   spark-iceberg:
@@ -83,7 +74,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-      hive-metastore:
+      iceberg-rest:
         condition: service_started
       minio-init:
         condition: service_completed_successfully
@@ -98,8 +89,8 @@ services:
     volumes:
       - ./lakehouse/trino/etc:/etc/trino
     depends_on:
-      hive-metastore:
-        condition: service_started
+      postgres:
+        condition: service_healthy
       minio:
         condition: service_healthy
     healthcheck:

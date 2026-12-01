@@ -147,6 +147,7 @@ services:
       AIRFLOW_USER: admin
       AIRFLOW_PASSWORD: admin
     volumes:
+      - ./api:/app
       - ./f1 db:/app/f1db:ro
     depends_on:
       postgres:
@@ -157,6 +158,8 @@ services:
       context: ./frontend
     ports:
       - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
     depends_on:
       - api
 

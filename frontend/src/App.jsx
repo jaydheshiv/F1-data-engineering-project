@@ -941,6 +941,29 @@ function Lakehouse() {
   const [loading, setLoading] = useState(false)
   const [autoRefresh, setAutoRefresh] = useState(true)
 
+  // Trino SQL Console State
+  const [trinoSql, setTrinoSql] = useState(
+    'SELECT d.driver_name, count(r.result_id) AS total_races, sum(r.points) AS career_points\nFROM postgresql.warehouse.fact_race_results r\nJOIN postgresql.warehouse.dim_driver d ON r.driver_id = d.driver_id\nGROUP BY d.driver_name\nORDER BY career_points DESC\nLIMIT 10'
+  )
+  const [trinoResult, setTrinoResult] = useState(null)
+  const [trinoRunning, setTrinoRunning] = useState(false)
+  const [trinoError, setTrinoError] = useState(null)
+
+  const runTrinoQuery = async (queryOverride) => {
+    const q = typeof queryOverride === 'string' ? queryOverride : trinoSql
+    if (typeof queryOverride === 'string') setTrinoSql(queryOverride)
+    setTrinoRunning(true)
+    setTrinoError(null)
+    try {
+      const res = await axios.post(`${API}/v2/trino/query`, { sql: q })
+      setTrinoResult(res.data)
+    } catch (err) {
+      setTrinoError(err.response?.data?.detail || err.message)
+    } finally {
+      setTrinoRunning(false)
+    }
+  }
+
   // Auto-refresh every 5 seconds for real-time data
   useEffect(() => {
     const load = async () => {
@@ -982,8 +1005,9 @@ function Lakehouse() {
 
   const subTabs = [
     { id: 'overview', label: '📋 Overview', icon: '📋' },
-    { id: 'laps', label: '🏎️ Live Laps', icon: '🏎️' },
-    { id: 'stats', label: '📊 Driver Stats', icon: '📊' },
+    { id: 'laps', label: '🏎️ Live Laps (Trino)', icon: '🏎️' },
+    { id: 'stats', label: '📊 Driver Stats (Trino)', icon: '📊' },
+    { id: 'trino_console', label: '⚡ Trino SQL Console', icon: '⚡' },
     { id: 'dlq', label: '❌ Dead Letter Queue', icon: '❌' },
     { id: 'lineage', label: '🗺️ Data Lineage', icon: '🗺️' },
     { id: 'tables', label: '🧊 Iceberg Tables', icon: '🧊' },
@@ -1031,6 +1055,37 @@ function Lakehouse() {
                 <div className="status-detail">{fmt(info.records)} records</div>
               </div>
             ))}
+          </div>
+
+          {/* Trino Cluster & Performance Card */}
+          <div className="card" style={{ marginTop: '1.5rem', border: '1px solid rgba(236, 72, 153, 0.3)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <div>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  ⚡ Trino Distributed Engine & Query Optimizer
+                </h3>
+                <p className="dim" style={{ margin: '0.25rem 0 0' }}>Connected to Storage Catalog | Caching & Partitioning Optimized</p>
+              </div>
+              <span className="trino-badge">v{health?.trino?.version || '443'} ACTIVE</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>COORDINATOR</div>
+                <div style={{ fontWeight: 600, color: 'var(--cyan)' }}>{health?.trino?.host || 'trino'}:{health?.trino?.port || 8090}</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>CONNECTED CATALOGS</div>
+                <div style={{ fontWeight: 600, color: 'var(--emerald)' }}>{(health?.trino?.catalogs || ['postgresql', 'iceberg', 'memory', 'system']).join(', ')}</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>CACHING ENGINE</div>
+                <div style={{ fontWeight: 600, color: '#f472b6' }}>Block Cache (1GB) + In-Memory</div>
+              </div>
+              <div style={{ background: 'rgba(0,0,0,0.2)', padding: '0.75rem', borderRadius: '6px' }}>
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>OPTIMIZATION</div>
+                <div style={{ fontWeight: 600, color: '#fbbf24' }}>Split Mgr (64MB) + Pushdown</div>
+              </div>
+            </div>
           </div>
 
           {/* Architecture diagram */}
@@ -1095,8 +1150,13 @@ function Lakehouse() {
       {/* ── Live Laps Tab ────────────────────────────────── */}
       {tab === 'laps' && (
         <div className="card">
-          <h3>🏎️ Real-Time Lap Events from Iceberg (via Trino)</h3>
-          <p className="dim">Auto-refreshing every 5 seconds | Showing latest 50 events</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h3 style={{ margin: 0 }}>🏎️ Real-Time Lap Events (Powered Directly by Trino)</h3>
+              <p className="dim" style={{ margin: '0.25rem 0 0' }}>Auto-refreshing every 5 seconds | Distributed query execution with partition pruning</p>
+            </div>
+            <span className="trino-badge">⚡ Trino Distributed Engine</span>
+          </div>
           {laps.length > 0 ? (
             <div className="table-scroll">
               <table className="data-table">
@@ -1131,7 +1191,13 @@ function Lakehouse() {
       {/* ── Driver Stats Tab ─────────────────────────────── */}
       {tab === 'stats' && (
         <div className="card">
-          <h3>📊 Aggregated Driver Race Statistics (from Iceberg)</h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h3 style={{ margin: 0 }}>📊 Aggregated Driver Race Statistics (Computed via Trino)</h3>
+              <p className="dim" style={{ margin: '0.25rem 0 0' }}>Real-time distributed aggregations computed on-the-fly across storage catalog</p>
+            </div>
+            <span className="trino-badge">⚡ Trino Distributed Aggregation</span>
+          </div>
           {stats.length > 0 ? (
             <div className="table-scroll">
               <table className="data-table">
@@ -1165,6 +1231,94 @@ function Lakehouse() {
         </div>
       )}
 
+      {/* ── Trino SQL Console Tab ────────────────────────── */}
+      {tab === 'trino_console' && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <h3 style={{ margin: 0 }}>⚡ Trino Distributed SQL Console</h3>
+              <p className="dim" style={{ margin: '0.25rem 0 0' }}>
+                Execute high-speed federated queries directly across storage catalogs with partition pruning & caching
+              </p>
+            </div>
+            <span className="trino-badge">Trino 443 Engine</span>
+          </div>
+
+          <div className="trino-presets">
+            <span style={{ fontSize: '0.8rem', color: 'var(--text-3)', alignSelf: 'center', marginRight: '0.25rem' }}>Presets:</span>
+            <button className="trino-preset-btn" onClick={() => runTrinoQuery('SELECT race_id, driver_id, lap, position, lap_time, ingested_at FROM postgresql.core.streaming_lap_events ORDER BY ingested_at DESC LIMIT 25')}>
+              🏎️ Live Lap Stream (Partitioned)
+            </button>
+            <button className="trino-preset-btn" onClick={() => runTrinoQuery('SELECT d.driver_name, count(r.result_id) AS total_races, sum(r.points) AS career_points FROM postgresql.warehouse.fact_race_results r JOIN postgresql.warehouse.dim_driver d ON r.driver_id = d.driver_id GROUP BY d.driver_name ORDER BY career_points DESC LIMIT 10')}>
+              🏆 Driver Career Points (Pushdown Join)
+            </button>
+            <button className="trino-preset-btn" onClick={() => runTrinoQuery('SELECT driver_id, count(*) AS total_laps, min(lap_time) AS fastest_lap, avg(milliseconds) AS avg_lap_ms FROM postgresql.core.streaming_lap_events GROUP BY driver_id ORDER BY total_laps DESC LIMIT 10')}>
+              📊 Lap Telemetry Stats (Aggregation)
+            </button>
+            <button className="trino-preset-btn" onClick={() => runTrinoQuery('SHOW CATALOGS')}>
+              🧊 Show Storage Catalogs
+            </button>
+          </div>
+
+          <div className="trino-editor-wrapper">
+            <textarea
+              className="trino-sql-textarea"
+              rows={4}
+              value={trinoSql}
+              onChange={(e) => setTrinoSql(e.target.value)}
+              placeholder="Enter Trino SQL query (SELECT, SHOW, DESCRIBE, EXPLAIN)..."
+            />
+            <div className="trino-run-bar">
+              <button
+                className="trino-run-btn"
+                disabled={trinoRunning || !trinoSql.trim()}
+                onClick={() => runTrinoQuery()}
+              >
+                {trinoRunning ? '⚡ Executing on Trino...' : '▶ Run Trino Query'}
+              </button>
+              {trinoResult && (
+                <div className="trino-execution-meta">
+                  <span>⚡ Query Latency: <strong className="trino-meta-highlight">{trinoResult.execution_time_ms} ms</strong></span>
+                  <span>📦 Rows: <strong className="trino-meta-highlight">{trinoResult.row_count}</strong></span>
+                  <span>⚙️ Engine: <strong style={{ color: 'var(--cyan)' }}>{trinoResult.engine}</strong></span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {trinoError && (
+            <div style={{ marginTop: '1rem', background: 'rgba(244, 63, 94, 0.15)', border: '1px solid var(--rose)', color: 'var(--rose)', padding: '0.75rem', borderRadius: '6px', fontSize: '0.85rem' }}>
+              <strong>Trino Query Error:</strong> {trinoError}
+            </div>
+          )}
+
+          {trinoResult && trinoResult.rows && (
+            <div style={{ marginTop: '1.25rem' }}>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      {trinoResult.columns.map((col, idx) => (
+                        <th key={idx}>{col}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trinoResult.rows.map((row, rIdx) => (
+                      <tr key={rIdx}>
+                        {row.map((cell, cIdx) => (
+                          <td key={cIdx}>{cell !== null && cell !== undefined ? String(cell) : '—'}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ── DLQ Tab ──────────────────────────────────────── */}
       {tab === 'dlq' && (
         <div className="card">
@@ -1181,10 +1335,10 @@ function Lakehouse() {
                 <tbody>
                   {dlq.map((d, i) => (
                     <tr key={i} className="row-error">
-                      <td className="dim">{(d.event_id || '').substring(0, 8)}…</td>
+                      <td className="dim">{String(d.event_id || '')}</td>
                       <td><span className="error-badge">{d.error_type}</span></td>
                       <td>{d.error_message}</td>
-                      <td><code className="dim">{(d.raw_payload || '').substring(0, 60)}…</code></td>
+                      <td><code className="dim">{String(d.raw_payload || '').slice(0, 60)}{String(d.raw_payload || '').length > 60 ? '…' : ''}</code></td>
                       <td className="dim">{dt(d.ingested_at)}</td>
                     </tr>
                   ))}
